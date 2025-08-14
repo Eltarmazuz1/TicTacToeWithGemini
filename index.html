@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="he">
+<head>
+<meta charset="utf-8" />
+<title>Tic-Tac-Toe — Play vs Gemini</title>
+<style>
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px;
+    background: #fff;
+    color: #333;
+  }
+
+  h1 {
+    margin-bottom: 6px;
+    color: #444;
+  }
+
+  #board {
+    display: grid;
+    grid-template-columns: repeat(3, 120px);
+    gap: 4px;
+    margin: 18px;
+    background: #333;
+    padding: 4px;
+    border-radius: 12px;
+  }
+
+  .cell {
+    width: 120px;
+    height: 120px;
+    background: #f8f8f8;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 60px;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.2s, transform 0.15s;
+  }
+
+  .cell:hover {
+    background: #e9f5ff;
+    transform: scale(1.03);
+  }
+
+  .cell.disabled {
+    cursor: default;
+    background: #f0f0f0;
+    transform: none;
+  }
+
+  .cell.X {
+    color: #0074D9;
+    font-weight: bold;
+  }
+
+  .cell.O {
+    color: #FF4136; 
+    font-weight: bold;
+  }
+
+  #info {
+    margin-top: 12px;
+    text-align: center;
+  }
+
+  #status {
+    font-size: 1.2rem;
+    font-weight: bold;
+    margin-bottom: 8px;
+    display: block;
+  }
+
+  button {
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 0;
+    cursor: pointer;
+    background: #0074D9;
+    color: #fff;
+    font-size: 1rem;
+    transition: background 0.2s;
+  }
+
+  button:hover {
+    background: #005fa3;
+  }
+
+  input {
+    padding: 6px;
+    border-radius: 6px;
+    border: 1px solid #ccc;
+  }
+</style>
+</head>
+<body>
+  <h1>Play against Gemini (O)</h1>
+  <div id="board"></div>
+  <div id="info">
+    <span id="status">Your Turn : You are X</span>
+    <div style="margin-top:8px">
+      <button id="reset">reset</button>
+      <label style="margin-left: 12px">
+        Backend URL:
+        <input id="backend" value="http://localhost:7860" style="width:260px" />
+      </label>
+    </div>
+  </div>
+
+<script>
+const POSITIONS = ["A1","A2","A3","B1","B2","B3","C1","C2","C3"];
+let board = {A1:" ",A2:" ",A3:" ",B1:" ",B2:" ",B3:" ",C1:" ",C2:" ",C3:" "};
+let yourTurn = true; 
+const boardEl = document.getElementById('board');
+const statusEl = document.getElementById('status');
+const backendInput = document.getElementById('backend');
+
+function renderBoard(){
+  boardEl.innerHTML = "";
+  POSITIONS.forEach(pos => {
+    const div = document.createElement('div');
+    div.className = 'cell' + (board[pos] !== " " ? ' disabled ' + board[pos] : '');
+    div.id = pos;
+    div.textContent = board[pos] === " " ? "" : board[pos];
+    div.onclick = () => onCellClick(pos);
+    boardEl.appendChild(div);
+  });
+}
+
+function onCellClick(pos){
+  if (!yourTurn) return;
+  if (board[pos] !== " ") return;
+  board[pos] = "X";
+  yourTurn = false;
+  renderBoard();
+  if (checkWin("X")) { statusEl.textContent = "🎉 You Win!"; disableAll(); return; }
+  if (isFull()) { statusEl.textContent = "🤝 Draw!"; return; }
+  statusEl.textContent = " Waiting for Gemini...";
+  callBackendForMove();
+}
+
+function disableAll(){ document.querySelectorAll('.cell').forEach(e=>e.classList.add('disabled')); }
+
+function checkWin(player){
+  const lines = [
+    ["A1","A2","A3"],["B1","B2","B3"],["C1","C2","C3"],
+    ["A1","B1","C1"],["A2","B2","C2"],["A3","B3","C3"],
+    ["A1","B2","C3"],["A3","B2","C1"]
+  ];
+  return lines.some(line => line.every(p => board[p] === player));
+}
+
+function isFull(){ return POSITIONS.every(p => board[p] !== " "); }
+
+async function callBackendForMove(){
+  const url = backendInput.value.trim().replace(/\/+$/,'') + "/move";
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({board})
+    });
+    const data = await resp.json();
+    if (!data.ok) {
+      statusEl.textContent = "Backend Error! " + (data.error || JSON.stringify(data));
+      yourTurn = true; 
+      return;
+    }
+    const move = data.move;
+    if (!move || !board.hasOwnProperty(move) || board[move] !== " ") {
+      statusEl.textContent = "The LLM chose illegal move " + move;
+      yourTurn = true;
+      return;
+    }
+    board[move] = "O";
+    renderBoard();
+    statusEl.textContent = `Gemini chose (O): ${move}`;
+    if (checkWin("O")) { statusEl.textContent = "💻 Gemini Win!"; disableAll(); return; }
+    if (isFull()) { statusEl.textContent = "🤝 Draw!"; return; }
+    yourTurn = true;
+  } catch (e) {
+    console.error(e);
+    statusEl.textContent = "Backend Error!" + e.message;
+    yourTurn = true;
+  }
+}
+
+document.getElementById('reset').onclick = () => {
+  board = {A1:" ",A2:" ",A3:" ",B1:" ",B2:" ",B3:" ",C1:" ",C2:" ",C3:" "};
+  yourTurn = true;
+  statusEl.textContent = "New Game: your turn";
+  renderBoard();
+};
+
+renderBoard();
+statusEl.textContent = "your turn - (X)";
+</script>
+</body>
+</html>
